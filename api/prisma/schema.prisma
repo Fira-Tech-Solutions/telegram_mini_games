@@ -1,0 +1,272 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserStatus {
+  active
+  banned
+  frozen
+}
+
+enum TransactionType {
+  deposit
+  withdraw
+  bet
+  win
+  refund
+  adjustment
+}
+
+enum TransactionStatus {
+  pending
+  confirmed
+  failed
+  pending_match
+  unmatched
+  flagged_duplicate
+  expired
+}
+
+enum DepositRequestStatus {
+  pending_match
+  confirmed
+  unmatched
+  flagged_duplicate
+  expired
+  manual_review
+}
+
+enum MatchConfidence {
+  exact_reference
+  amount_window
+  score_high
+  score_medium
+  score_low
+  manual
+}
+
+enum GameStatus {
+  active
+  maintenance
+  disabled
+}
+
+enum GameType {
+  turn_based
+  real_time
+}
+
+model User {
+  id          String     @id @default(uuid())
+  telegramId  BigInt     @unique @map("telegram_id")
+  username    String?
+  firstName   String?    @map("first_name")
+  lastName    String?    @map("last_name")
+  photoUrl    String?    @map("photo_url")
+  balance     Decimal    @default(0) @db.Decimal(18, 2)
+  status      UserStatus @default(active)
+  createdAt   DateTime   @default(now()) @map("created_at")
+  updatedAt   DateTime   @updatedAt @map("updated_at")
+
+  transactions     WalletTransaction[]
+  bets             Bet[]
+  depositRequests  DepositRequest[]
+
+  @@map("users")
+}
+
+model WalletTransaction {
+  id              String            @id @default(uuid())
+  userId          String            @map("user_id")
+  type            TransactionType
+  amount          Decimal           @db.Decimal(18, 2)
+  balanceAfter    Decimal           @map("balance_after") @db.Decimal(18, 2)
+  status          TransactionStatus @default(pending)
+  reason          String?
+  referenceId     String            @unique @map("reference_id")
+  gameId          String?           @map("game_id")
+  paymentMethod   String?           @map("payment_method")
+  paymentRef      String?           @map("payment_ref")
+  proofType       String?           @map("proof_type")
+  proofContent    String?           @map("proof_content")
+  proofFileUrl    String?           @map("proof_file_url")
+  adminNote       String?           @map("admin_note")
+  createdAt       DateTime          @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([status])
+  @@index([createdAt])
+  @@index([paymentRef])
+  @@map("wallet_transactions")
+}
+
+model Game {
+  id          String     @id @default(uuid())
+  slug        String     @unique
+  displayName String     @map("display_name")
+  description String?
+  status      GameStatus @default(active)
+  type        GameType   @default(turn_based)
+  iconUrl     String?    @map("icon_url")
+  sortOrder   Int        @default(0) @map("sort_order")
+  createdAt   DateTime   @default(now()) @map("created_at")
+  updatedAt   DateTime   @updatedAt @map("updated_at")
+
+  bets Bet[]
+
+  @@map("games")
+}
+
+model Bet {
+  id          String          @id @default(uuid())
+  userId      String          @map("user_id")
+  gameId      String          @map("game_id")
+  amount      Decimal         @db.Decimal(18, 2)
+  status      BetStatus       @default(pending)
+  result      Json?
+  payout      Decimal?        @db.Decimal(18, 2)
+  referenceId String          @unique @map("reference_id")
+  createdAt   DateTime        @default(now()) @map("created_at")
+  resolvedAt  DateTime?       @map("resolved_at")
+
+  user User @relation(fields: [userId], references: [id])
+  game Game @relation(fields: [gameId], references: [id])
+
+  @@index([userId])
+  @@index([gameId])
+  @@index([status])
+  @@map("bets")
+}
+
+enum BetStatus {
+  pending
+  won
+  lost
+  cancelled
+}
+
+model PlatformConfig {
+  id    String @id @default(uuid())
+  key   String @unique
+  value String
+
+  @@map("platform_config")
+}
+
+model AdminUser {
+  id          String    @id @default(uuid())
+  telegramId  BigInt?   @unique @map("telegram_id")
+  username    String    @unique
+  password    String
+  pinHash     String?   @map("pin_hash")
+  role        AdminRole @default(admin)
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  auditLogs   AuditLog[]
+
+  @@map("admin_users")
+}
+
+enum AdminRole {
+  super_admin
+  admin
+  support
+}
+
+model AuditLog {
+  id          String   @id @default(uuid())
+  adminId     String   @map("admin_id")
+  action      String
+  targetId    String?  @map("target_id")
+  reason      String?
+  metadata    Json?
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  admin       AdminUser @relation(fields: [adminId], references: [id])
+
+  @@index([adminId])
+  @@index([action])
+  @@index([createdAt])
+  @@map("admin_audit_log")
+}
+
+model RawSmsLog {
+  id              String   @id @default(uuid())
+  sender          String
+  body            String
+  receivedAt      DateTime @map("received_at")
+  deviceId        String?  @map("device_id")
+  parsed          Boolean  @default(false)
+  parserUsed      String?  @map("parser_used")
+
+  // Parsed fields from bank SMS
+  parsedAmount    Decimal? @db.Decimal(18, 2) @map("parsed_amount")
+  parsedTxnId     String?  @map("parsed_txn_id")
+  parsedSender    String?  @map("parsed_sender")
+  parsedTimestamp DateTime? @map("parsed_timestamp")
+
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  depositRequests  DepositRequest[]
+
+  @@index([receivedAt])
+  @@index([parsed])
+  @@map("raw_sms_log")
+}
+
+model DepositRequest {
+  id                String               @id @default(uuid())
+  userId            String               @map("user_id")
+  paymentMethod     String               @map("payment_method")
+  claimedAmount     Decimal              @db.Decimal(18, 2)
+  depositReference  String               @unique @map("deposit_reference")
+  status            DepositRequestStatus @default(pending_match)
+  expiresAt         DateTime             @map("expires_at")
+
+  // User-submitted proof data (parsed from their pasted SMS)
+  userSmsText       String?              @map("user_sms_text")
+  userParsedAmount  Decimal?             @db.Decimal(18, 2) @map("user_parsed_amount")
+  userParsedTxnId   String?              @map("user_parsed_txn_id")
+  userParsedRecipient String?            @map("user_parsed_recipient")
+  userParsedTime    DateTime?            @map("user_parsed_time")
+  proofFileUrl      String?              @map("proof_file_url")
+
+  // Bank SMS match data (parsed from incoming SMSGate SMS)
+  matchedSmsId      String?              @map("matched_sms_id")
+  matchConfidence   MatchConfidence?     @map("match_confidence")
+  matchScore        Int?                 @map("match_score")
+  bankParsedAmount  Decimal?             @db.Decimal(18, 2) @map("bank_parsed_amount")
+  bankParsedTxnId   String?              @map("bank_parsed_txn_id")
+  bankParsedSender  String?              @map("bank_parsed_sender")
+  bankParsedTime    DateTime?            @map("bank_parsed_time")
+  providerTxnId     String?              @map("provider_txn_id")
+  matchedAt         DateTime?            @map("matched_at")
+  manualReviewNote  String?              @map("manual_review_note")
+  createdAt         DateTime             @default(now()) @map("created_at")
+  updatedAt         DateTime             @updatedAt @map("updated_at")
+
+  user        User        @relation(fields: [userId], references: [id])
+  matchedSms  RawSmsLog?  @relation(fields: [matchedSmsId], references: [id])
+
+  @@index([userId])
+  @@index([status])
+  @@index([depositReference])
+  @@index([expiresAt])
+  @@map("deposit_requests")
+}
+
+model ConsumedProviderTxnId {
+  id                String   @id @default(uuid())
+  providerTxnId     String   @unique @map("provider_txn_id")
+  depositRequestId  String   @map("deposit_request_id")
+  consumedAt        DateTime @default(now()) @map("consumed_at")
+
+  @@map("consumed_provider_txn_ids")
+}
