@@ -45,9 +45,9 @@ Deploy the platform on Northflank's Sandbox plan using **1 PostgreSQL addon** an
      - `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_PUBLIC_BASE_URL` (from Step 4 — R2/Supabase)
      - Optional SMS webhook: `SMS_WEBHOOK_SECRET`, `ALLOWED_SMS_SENDERS=CBE,telebirr,CBEBirr`
 5. On startup, the container automatically runs `npx prisma migrate deploy` and starts `node dist/main.js`.
-6. *(First deploy only)* Seed initial platform limits, games, and admin user from a one-off job or shell inside `casino-api`:
+6. *(First deploy only)* Either set `SEED_ON_BOOT=true` temporarily on `casino-api` (to auto-seed on startup) or run inside `casino-api`'s **Shell** tab:
    ```bash
-   npx ts-node prisma/seed.ts
+   npm run prisma:seed:prod
    ```
 
 ---
