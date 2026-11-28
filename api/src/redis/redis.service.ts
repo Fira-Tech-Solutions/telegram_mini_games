@@ -18,23 +18,23 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
 
     const isTls = redisUrl.startsWith('rediss://');
 
-    this.client = new Redis(redisUrl, {
-      lazyConnect: true,
-      maxRetriesPerRequest: 3,
-      enableReadyCheck: true,
-      ...(isTls ? { tls: {} } : {}),
-      retryStrategy: (times) => Math.min(times * 250, 5000),
-    });
-
-    this.client.on('error', (err) => {
-      this.logger.error(`Redis connection error: ${err.message}`);
-    });
-
-    this.client.on('ready', () => {
-      this.logger.log('Redis connection ready');
-    });
-
     try {
+      this.client = new Redis(redisUrl, {
+        lazyConnect: true,
+        maxRetriesPerRequest: 3,
+        enableReadyCheck: true,
+        ...(isTls ? { tls: {} } : {}),
+        retryStrategy: (times) => Math.min(times * 250, 5000),
+      });
+
+      this.client.on('error', (err) => {
+        this.logger.error(`Redis connection error: ${err.message}`);
+      });
+
+      this.client.on('ready', () => {
+        this.logger.log('Redis connection ready');
+      });
+
       await this.client.connect();
     } catch (err) {
       this.logger.error(`Initial Redis connection failed: ${(err as Error).message}`);
