@@ -52,19 +52,16 @@ Deploy the platform on Northflank's Sandbox plan using **1 PostgreSQL addon** an
 
 ---
 
-## 3. Deploy `bot/` (Service #2 — Background Polling Worker)
+## 3. Telegram Bot (`BotModule` Webhook in `api/`, or Optional `bot/` Worker)
 
-1. Create a second **Combined Service** from the same repository:
-   - **Name:** `casino-bot`
-   - **Build Options:** Dockerfile
-   - **Build Context:** `/bot`
-   - **Dockerfile Path:** `/bot/Dockerfile`
-2. **Networking:**
-   - **No public ports required** (remove/leave ports unexposed; it runs outbound long-polling via Grammy).
-3. **Environment / Secret Group:**
-   - Link the `casino-env` Secret Group (`BOT_TOKEN`, `TELEGRAM_MINI_APP_URL`, `TELEGRAM_ADMIN_CHANNEL_ID`, `CHANNEL_BOT_SECRET`)
-   - Set `API_BASE_URL=https://your-northflank-api-url` (the public or internal Northflank URL of `casino-api`, without a trailing slash)
-4. Keep replica count at **1** so only one long-polling session runs at a time (`SIGINT`/`SIGTERM` trigger graceful `bot.stop()` on redeploy).
+The Grammy Telegram bot is integrated directly into `api/` (`BotModule`) via webhook (`POST /bot/webhook`), so you only need **1 always-on Northflank service (`casino-api`)** for both the API and the Telegram bot:
+
+1. On `casino-api`, set:
+   - `BOT_TOKEN` (from `@BotFather`)
+   - `API_BASE_URL=https://your-northflank-api-url`
+   - `BOT_WEBHOOK_SECRET` (optional random secret verified against `X-Telegram-Bot-Api-Secret-Token`)
+   - `BOT_SET_WEBHOOK_ON_BOOT=true` (registers `https://<API_BASE_URL>/bot/webhook` automatically on boot; or trigger `POST /api/bot/set-webhook` with header `x-internal-secret: <CHANNEL_BOT_SECRET>`)
+2. *(Optional standalone mode)* `bot/` remains in the repository if you ever want to deploy a separate long-polling worker (`Build Context: /bot`, `Dockerfile Path: /bot/Dockerfile`, no public ports, replica count `1`). Do not run polling and webhook simultaneously with the same `BOT_TOKEN`.
 
 ---
 

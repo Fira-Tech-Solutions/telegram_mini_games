@@ -12,6 +12,7 @@ import { DepositsWithdrawalsModule } from './deposits-withdrawals/deposits-withd
 import { UploadsModule } from './uploads/uploads.module';
 import { SmsGatewayModule } from './sms-gateway/sms-gateway.module';
 import { TelegramModule } from './telegram/telegram.module';
+import { BotModule } from './bot/bot.module';
 import { CoinFlipModule } from './games/coin-flip/coin-flip.module';
 import { AnalyticsModule } from './analytics/analytics.module';
 import { AdminModule } from './admin/admin.module';
@@ -34,6 +35,7 @@ import { AdminModule } from './admin/admin.module';
     UploadsModule,
     SmsGatewayModule,
     TelegramModule,
+    BotModule,
     CoinFlipModule,
     AnalyticsModule,
     AdminModule,
