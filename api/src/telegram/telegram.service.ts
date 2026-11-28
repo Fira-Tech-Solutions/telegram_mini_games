@@ -52,7 +52,10 @@ export class TelegramService implements OnModuleInit {
   constructor(private config: ConfigService) {}
 
   onModuleInit() {
-    this.botToken = this.config.get<string>('TELEGRAM_BOT_TOKEN') || '';
+    this.botToken =
+      this.config.get<string>('BOT_TOKEN') ||
+      this.config.get<string>('TELEGRAM_BOT_TOKEN') ||
+      '';
     this.adminChannelId = this.config.get<string>('TELEGRAM_ADMIN_CHANNEL_ID') || '';
     this.apiBase = `https://api.telegram.org/bot${this.botToken}`;
   }
@@ -62,7 +65,10 @@ export class TelegramService implements OnModuleInit {
   }
 
   private getApiBase(): string {
-    const token = this.config.get<string>('TELEGRAM_BOT_TOKEN') || this.botToken;
+    const token =
+      this.config.get<string>('BOT_TOKEN') ||
+      this.config.get<string>('TELEGRAM_BOT_TOKEN') ||
+      this.botToken;
     return `https://api.telegram.org/bot${token}`;
   }
 
@@ -256,18 +262,32 @@ export class TelegramService implements OnModuleInit {
         : undefined;
 
     if (data.proofFileUrl) {
-      const localPath = this.resolveUploadPath(data.proofFileUrl);
-      if (localPath) {
-        const photoResult = await this.sendPhotoFromPath(adminChatId, localPath, text, replyMarkup);
+      if (/^https?:\/\//i.test(data.proofFileUrl)) {
+        const photoResult = await this.apiCall('sendPhoto', {
+          chat_id: adminChatId,
+          photo: data.proofFileUrl,
+          caption: text.slice(0, 1024),
+          parse_mode: 'HTML',
+          ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
+        });
         if (photoResult.ok && photoResult.result) {
           return photoResult.result.message_id;
         }
+        lines.push('', `🖼 <b>Screenshot:</b> ${this.escapeHtml(data.proofFileUrl)}`);
       } else {
-        this.logger.warn(`Screenshot file not found on disk: ${data.proofFileUrl}`);
+        const localPath = this.resolveUploadPath(data.proofFileUrl);
+        if (localPath) {
+          const photoResult = await this.sendPhotoFromPath(adminChatId, localPath, text, replyMarkup);
+          if (photoResult.ok && photoResult.result) {
+            return photoResult.result.message_id;
+          }
+        } else {
+          this.logger.warn(`Screenshot file not found on disk: ${data.proofFileUrl}`);
+        }
       }
     }
 
-    const result = await this.sendMessage(adminChatId, text, replyMarkup);
+    const result = await this.sendMessage(adminChatId, lines.join('\n'), replyMarkup);
     if (result.ok && result.result) {
       return result.result.message_id;
     }

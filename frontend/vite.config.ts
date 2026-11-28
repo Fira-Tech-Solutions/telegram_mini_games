@@ -3,8 +3,11 @@ import react from '@vitejs/plugin-react';
 import { resolve } from 'path';
 
 export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, resolve(__dirname, '..'), '');
+  const rootEnv = loadEnv(mode, resolve(__dirname, '..'), '');
+  const localEnv = loadEnv(mode, __dirname, '');
+  const env = { ...rootEnv, ...localEnv };
   const apiTarget = `http://localhost:${env.API_PORT || 3000}`;
+
   return {
     plugins: [react()],
     server: {

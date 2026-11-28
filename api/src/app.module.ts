@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { PrismaModule } from './prisma/prisma.module';
+import { RedisModule } from './redis/redis.module';
+import { HealthModule } from './health/health.module';
 import { AuthModule } from './auth/auth.module';
 import { WalletModule } from './wallet/wallet.module';
 import { ConfigModule as PlatformConfigModule } from './config/config.module';
@@ -18,9 +20,11 @@ import { AdminModule } from './admin/admin.module';
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
-      envFilePath: [`${process.cwd()}/../.env`],
+      envFilePath: ['.env', '../.env'],
     }),
+    HealthModule,
     PrismaModule,
+    RedisModule,
     AuthModule,
     WalletModule,
     PlatformConfigModule,

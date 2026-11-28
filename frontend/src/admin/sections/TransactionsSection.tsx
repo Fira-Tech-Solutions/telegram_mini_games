@@ -60,7 +60,6 @@ function DetailModal({
   tx: TransactionDetail;
   onClose: () => void;
 }) {
-  const [pin, setPin] = useState('');
   const [pinAction, setPinAction] = useState<'approve' | 'reject' | null>(null);
   const [rejectReason, setRejectReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -77,7 +76,6 @@ function DetailModal({
     } finally {
       setSubmitting(false);
       setPinAction(null);
-      setPin('');
     }
   };
 
@@ -93,7 +91,6 @@ function DetailModal({
     } finally {
       setSubmitting(false);
       setPinAction(null);
-      setPin('');
     }
   };
 
@@ -222,13 +219,13 @@ function DetailModal({
 
       <PinModal
         open={pinAction === 'approve'}
-        onClose={() => { setPinAction(null); setPin(''); }}
+        onClose={() => setPinAction(null)}
         onSubmit={handleApprove}
         title="Approve Transaction"
       />
       <PinModal
         open={pinAction === 'reject'}
-        onClose={() => { setPinAction(null); setPin(''); }}
+        onClose={() => setPinAction(null)}
         onSubmit={handleReject}
         title="Reject Transaction"
       />

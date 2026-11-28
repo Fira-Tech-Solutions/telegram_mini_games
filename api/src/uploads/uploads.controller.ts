@@ -9,15 +9,16 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiTags, ApiOperation, ApiConsumes, ApiBody, ApiBearerAuth } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
-import { diskStorage } from 'multer';
-import { extname, join } from 'path';
-import { randomUUID } from 'crypto';
+import { memoryStorage } from 'multer';
+import { UploadsService } from './uploads.service';
 
 @ApiTags('uploads')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard)
 @Controller('uploads')
 export class UploadsController {
+  constructor(private uploadsService: UploadsService) {}
+
   @Post('screenshot')
   @ApiOperation({ summary: 'Upload payment screenshot' })
   @ApiConsumes('multipart/form-data')
@@ -31,14 +32,8 @@ export class UploadsController {
   })
   @UseInterceptors(
     FileInterceptor('file', {
-      storage: diskStorage({
-        destination: join(__dirname, '..', '..', 'uploads'),
-        filename: (req: any, file: any, cb: any) => {
-          const uniqueName = `${randomUUID()}${extname(file.originalname)}`;
-          cb(null, uniqueName);
-        },
-      }),
-      fileFilter: (req: any, file: any, cb: any) => {
+      storage: memoryStorage(),
+      fileFilter: (_req: any, file: any, cb: any) => {
         if (!file.mimetype.match(/\/(jpg|jpeg|png|gif|webp)$/)) {
           cb(new BadRequestException('Only image files are allowed'), false);
         } else {
@@ -50,16 +45,11 @@ export class UploadsController {
       },
     }),
   )
-  uploadScreenshot(@UploadedFile() file: Express.Multer.File) {
+  async uploadScreenshot(@UploadedFile() file: Express.Multer.File) {
     if (!file) {
       throw new BadRequestException('No file uploaded');
     }
 
-    return {
-      url: `/uploads/${file.filename}`,
-      filename: file.filename,
-      originalName: file.originalname,
-      size: file.size,
-    };
+    return this.uploadsService.saveScreenshot(file);
   }
 }

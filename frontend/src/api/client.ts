@@ -549,6 +549,7 @@ export interface AdminUserListItem {
   telegramId: string;
   username: string | null;
   firstName: string | null;
+  photoUrl?: string | null;
   balance: string;
   status: string;
   transactionCount: number;

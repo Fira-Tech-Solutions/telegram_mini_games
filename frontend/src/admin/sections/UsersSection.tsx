@@ -150,7 +150,7 @@ function UserDetailModal({
             </div>
             <div className="flex justify-between">
               <span className="opacity-50">Transactions</span>
-              <span>{user._count.walletTransactions}</span>
+              <span>{user.transactionCount}</span>
             </div>
             <div className="flex justify-between">
               <span className="opacity-50">Created</span>
@@ -174,7 +174,7 @@ function UserDetailModal({
               {user.status !== 'frozen' && (
                 <button
                   onClick={() => { if (reason.trim()) setConfirmAction('freeze'); }}
-                  disabled={!reason.trim()}
+                  disabled={submitting || !reason.trim()}
                   className="flex-1 p-2 rounded-lg bg-yellow-500/20 text-yellow-400 text-sm font-medium disabled:opacity-40"
                 >
                   Freeze
@@ -183,7 +183,8 @@ function UserDetailModal({
               {user.status === 'frozen' && (
                 <button
                   onClick={() => setConfirmAction('unfreeze')}
-                  className="flex-1 p-2 rounded-lg bg-green-500/20 text-green-400 text-sm font-medium"
+                  disabled={submitting}
+                  className="flex-1 p-2 rounded-lg bg-green-500/20 text-green-400 text-sm font-medium disabled:opacity-40"
                 >
                   Unfreeze
                 </button>
@@ -191,7 +192,7 @@ function UserDetailModal({
               {user.status !== 'banned' && (
                 <button
                   onClick={() => { if (reason.trim()) setConfirmAction('ban'); }}
-                  disabled={!reason.trim()}
+                  disabled={submitting || !reason.trim()}
                   className="flex-1 p-2 rounded-lg bg-red-500/20 text-red-400 text-sm font-medium disabled:opacity-40"
                 >
                   Ban
@@ -332,7 +333,7 @@ export default function UsersSection() {
                 </span>
               </div>
               <div className="text-xs opacity-50">
-                {user._count.walletTransactions} transactions
+                {user.transactionCount} transactions
               </div>
             </div>
             <div className="text-right flex-shrink-0">

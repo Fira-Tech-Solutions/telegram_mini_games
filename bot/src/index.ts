@@ -2,32 +2,39 @@ import * as dotenv from 'dotenv';
 import * as path from 'path';
 import { Bot, Context, InlineKeyboard } from 'grammy';
 
+dotenv.config({ path: path.join(__dirname, '..', '.env') });
 dotenv.config({ path: path.join(__dirname, '..', '..', '.env') });
 
-const token = process.env.TELEGRAM_BOT_TOKEN;
+const token = process.env.BOT_TOKEN || process.env.TELEGRAM_BOT_TOKEN;
 if (!token) {
-  console.error('TELEGRAM_BOT_TOKEN is not set');
+  console.error('BOT_TOKEN (or TELEGRAM_BOT_TOKEN) is not set');
   process.exit(1);
 }
 
-const miniAppUrl = process.env.TELEGRAM_MINI_APP_URL;
+const miniAppUrl = process.env.TELEGRAM_MINI_APP_URL || process.env.MINI_APP_URL || '';
 if (!miniAppUrl) {
-  console.error('TELEGRAM_MINI_APP_URL is not set');
-  process.exit(1);
+  console.warn('TELEGRAM_MINI_APP_URL is not set; /start will reply without WebApp button');
 }
 
-const apiBase = process.env.API_BASE_URL || 'http://localhost:3000';
+const apiBase = (process.env.API_BASE_URL || 'http://localhost:3000').replace(/\/+$/, '');
 const internalSecret = process.env.CHANNEL_BOT_SECRET || 'channel-bot-internal-secret';
 const adminGroupId = process.env.TELEGRAM_ADMIN_CHANNEL_ID || '';
 
 const bot = new Bot(token);
 
+bot.catch((err) => {
+  console.error(`Bot error while handling update ${err.ctx.update.update_id}:`, err.error);
+});
+
 // ─── /start command ───
 bot.command('start', (ctx) => {
-  const keyboard = new InlineKeyboard().webApp('Play', miniAppUrl);
-  return ctx.reply('Welcome to the Casino! Tap the button below to open the app.', {
-    reply_markup: keyboard,
-  });
+  if (miniAppUrl) {
+    const keyboard = new InlineKeyboard().webApp('Play', miniAppUrl);
+    return ctx.reply('Welcome to the Casino! Tap the button below to open the app.', {
+      reply_markup: keyboard,
+    });
+  }
+  return ctx.reply('Welcome to the Casino!');
 });
 
 // ─── /chatid helper for setting up TELEGRAM_ADMIN_CHANNEL_ID ───
@@ -141,5 +148,24 @@ bot.on('callback_query:data', (ctx) => {
   return ctx.answerCallbackQuery();
 });
 
-console.log('Bot started');
-bot.start();
+let shuttingDown = false;
+async function shutdown(signal: string) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`Received ${signal}, stopping bot polling...`);
+  try {
+    await bot.stop();
+  } catch (err) {
+    console.error('Error while stopping bot:', err);
+  }
+  process.exit(0);
+}
+
+process.once('SIGINT', () => void shutdown('SIGINT'));
+process.once('SIGTERM', () => void shutdown('SIGTERM'));
+
+bot.start({
+  onStart: (botInfo) => {
+    console.log(`Bot @${botInfo.username} started (long-polling)`);
+  },
+});

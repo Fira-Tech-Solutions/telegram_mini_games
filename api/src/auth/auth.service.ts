@@ -52,7 +52,10 @@ export class AuthService {
   }
 
   async validateTelegramInitData(initDataRaw: string) {
-    const botToken = this.config.get<string>('TELEGRAM_BOT_TOKEN') || '';
+    const botToken =
+      this.config.get<string>('BOT_TOKEN') ||
+      this.config.get<string>('TELEGRAM_BOT_TOKEN') ||
+      '';
     const result = validateTelegramInitData(initDataRaw, botToken);
 
     if (!result.valid) {
