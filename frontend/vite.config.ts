@@ -4,12 +4,23 @@ import { resolve } from 'path';
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, resolve(__dirname, '..'), '');
+  const apiTarget = `http://localhost:${env.API_PORT || 3000}`;
   return {
     plugins: [react()],
     server: {
       host: '0.0.0.0',
       port: 5173,
       allowedHosts: true,
+      proxy: {
+        '/api': {
+          target: apiTarget,
+          changeOrigin: true,
+        },
+        '/uploads': {
+          target: apiTarget,
+          changeOrigin: true,
+        },
+      },
     },
     define: Object.fromEntries(
       Object.entries(env)

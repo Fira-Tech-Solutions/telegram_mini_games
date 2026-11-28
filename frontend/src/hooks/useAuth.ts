@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { authTelegram, getProfile, setAuthToken, type UserProfile } from '../api/client';
+import { API_URL, authTelegram, getProfile, setAuthToken, type UserProfile } from '../api/client';
 
 declare global {
   interface Window {
@@ -8,6 +8,11 @@ declare global {
         initData: string;
         ready: () => void;
         expand: () => void;
+        requestFullscreen?: () => void;
+        isFullscreen?: boolean;
+        setHeaderColor?: (color: string) => void;
+        setBackgroundColor?: (color: string) => void;
+        isVersionAtLeast?: (version: string) => boolean;
         themeParams: {
           bg_color?: string;
           text_color?: string;
@@ -53,7 +58,7 @@ export function useAuth() {
         if (existing) {
           setAuthToken(existing);
           const profile = await getProfile();
-          const adminRes = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:3000'}/api/auth/check-admin`, {
+          const adminRes = await fetch(`${API_URL}/api/auth/check-admin`, {
             headers: { Authorization: `Bearer ${existing}` },
           });
           const { isAdmin } = await adminRes.json().catch(() => ({ isAdmin: false }));

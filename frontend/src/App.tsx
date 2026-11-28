@@ -31,7 +31,24 @@ function AppContent() {
   useEffect(() => {
     const tg = window.Telegram?.WebApp;
     if (tg) {
+      const isDark = tg.colorScheme === 'dark';
       document.documentElement.setAttribute('data-theme', tg.colorScheme);
+      tg.ready();
+      tg.expand();
+      try {
+        const bgColor = isDark ? '#1a1a2e' : '#ffffff';
+        tg.setHeaderColor?.(bgColor);
+        tg.setBackgroundColor?.(bgColor);
+      } catch {
+        // Ignore on unsupported Telegram WebApp versions
+      }
+      if (typeof tg.requestFullscreen === 'function' && !tg.isFullscreen) {
+        try {
+          tg.requestFullscreen();
+        } catch {
+          // Fallback to expand() on clients that disallow fullscreen
+        }
+      }
     }
   }, []);
 
@@ -52,24 +69,26 @@ function AppContent() {
   }
 
   return (
-    <Suspense fallback={<LoadingFallback />}>
-      <Routes>
-        {/* Admin routes — completely separate shell, not inside AppShell */}
-        <Route path="/admin/*" element={<AdminShell user={user} />} />
+    <div className="tg-safe-top">
+      <Suspense fallback={<LoadingFallback />}>
+        <Routes>
+          {/* Admin routes — completely separate shell, not inside AppShell */}
+          <Route path="/admin/*" element={<AdminShell user={user} />} />
 
-        <Route element={<AppShell />}>
-          <Route path="/games" element={<HomeScreen user={user} />} />
-          <Route path="/games/coin-flip" element={<CoinFlip />} />
-          <Route
-            path="/wallet"
-            element={<WalletScreen user={user} onRefresh={refreshProfile} />}
-          />
-          <Route path="/history" element={<HistoryScreen user={user} />} />
-          <Route path="/profile" element={<ProfileScreen user={user} />} />
-          <Route path="*" element={<Navigate to={getLastTab()} replace />} />
-        </Route>
-      </Routes>
-    </Suspense>
+          <Route element={<AppShell />}>
+            <Route path="/games" element={<HomeScreen user={user} />} />
+            <Route path="/games/coin-flip" element={<CoinFlip />} />
+            <Route
+              path="/wallet"
+              element={<WalletScreen user={user} onRefresh={refreshProfile} />}
+            />
+            <Route path="/history" element={<HistoryScreen user={user} />} />
+            <Route path="/profile" element={<ProfileScreen user={user} />} />
+            <Route path="*" element={<Navigate to={getLastTab()} replace />} />
+          </Route>
+        </Routes>
+      </Suspense>
+    </div>
   );
 }
 

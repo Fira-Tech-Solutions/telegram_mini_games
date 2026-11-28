@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { getTransactions, type Transaction, type UserProfile } from '../api/client';
+import { API_URL, getTransactions, type Transaction, type UserProfile } from '../api/client';
 
 interface Props {
   user: UserProfile | null;
@@ -15,8 +15,6 @@ interface GameHistory {
   result: 'win' | 'loss' | 'pending';
   createdAt: string;
 }
-
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000';
 
 export default function HistoryScreen({ user: _user }: Props) {
   const [tab, setTab] = useState<HistoryTab>('transactions');

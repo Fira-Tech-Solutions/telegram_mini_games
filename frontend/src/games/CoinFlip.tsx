@@ -1,9 +1,7 @@
 import { useState, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
-import { getAuthToken } from '../api/client';
-
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+import { API_URL, getAuthToken } from '../api/client';
 
 const AMOUNTS = [10, 25, 50, 100, 250, 500];
 

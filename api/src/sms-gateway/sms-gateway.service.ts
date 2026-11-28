@@ -146,10 +146,15 @@ export class SmsGatewayService {
 
       await this.telegram.postAutoApproval({
         depositId: deposit.id,
+        depositReference: deposit.depositReference,
         userId: deposit.userId,
         userName: deposit.user.firstName || deposit.user.username || 'Unknown',
+        username: deposit.user.username,
+        telegramId: deposit.user.telegramId?.toString() ?? null,
         amount: deposit.claimedAmount.toString(),
         paymentMethod: deposit.paymentMethod,
+        proofType: 'sms_text',
+        parsedTxnId: bankParsed.txnId,
         score,
         smsText: sms.body.substring(0, 300),
         matchBreakdown: breakdown,
@@ -193,10 +198,15 @@ export class SmsGatewayService {
 
       await this.telegram.postDepositRequest({
         depositId: deposit.id,
+        depositReference: deposit.depositReference,
         userId: deposit.userId,
         userName: deposit.user.firstName || deposit.user.username || 'Unknown',
+        username: deposit.user.username,
+        telegramId: deposit.user.telegramId?.toString() ?? null,
         amount: deposit.claimedAmount.toString(),
         paymentMethod: deposit.paymentMethod,
+        proofType: 'sms_text',
+        parsedTxnId: bankParsed.txnId,
         score,
         smsText: sms.body.substring(0, 300),
         matchBreakdown: breakdown,
@@ -240,10 +250,15 @@ export class SmsGatewayService {
 
     await this.telegram.postDepositRequest({
       depositId: deposit.id,
+      depositReference: deposit.depositReference,
       userId: deposit.userId,
       userName: deposit.user.firstName || deposit.user.username || 'Unknown',
+      username: deposit.user.username,
+      telegramId: deposit.user.telegramId?.toString() ?? null,
       amount: deposit.claimedAmount.toString(),
       paymentMethod: deposit.paymentMethod,
+      proofType: 'sms_text',
+      parsedTxnId: bankParsed.txnId,
       score,
       smsText: sms.body.substring(0, 300),
       matchBreakdown: breakdown,

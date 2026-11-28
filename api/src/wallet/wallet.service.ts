@@ -230,7 +230,10 @@ export class WalletService {
 
     return this.prisma.walletTransaction.update({
       where: { referenceId },
-      data: { status: 'failed' },
+      data: {
+        status: 'failed',
+        adminNote: reason || null,
+      },
     });
   }
 

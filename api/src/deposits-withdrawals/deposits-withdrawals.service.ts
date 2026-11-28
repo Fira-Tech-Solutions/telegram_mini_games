@@ -61,11 +61,31 @@ export class DepositsWithdrawalsService {
       throw new BadRequestException(`Maximum deposit is ${limits.max_deposit}`);
     }
 
-    // Rate limit: max 3 active pending requests per user
+    // Auto-expire overdue pending_match drafts
+    await this.prisma.depositRequest.updateMany({
+      where: {
+        userId,
+        status: 'pending_match',
+        expiresAt: { lte: new Date() },
+      },
+      data: { status: 'expired' },
+    });
+
+    // Rate limit: max 3 active submitted requests per user
     const activeCount = await this.prisma.depositRequest.count({
       where: {
         userId,
-        status: { in: ['pending_match', 'manual_review'] },
+        OR: [
+          { status: 'manual_review' },
+          {
+            status: 'pending_match',
+            expiresAt: { gt: new Date() },
+            OR: [
+              { userSmsText: { not: null } },
+              { proofFileUrl: { not: null } },
+            ],
+          },
+        ],
       },
     });
 
@@ -186,39 +206,39 @@ export class DepositsWithdrawalsService {
 
     // Send notifications
     try {
-      // Notify user via Telegram DM
       const user = await this.prisma.user.findUnique({
         where: { id: userId },
-        select: { telegramId: true, firstName: true, username: true },
+        select: { telegramId: true, firstName: true, lastName: true, username: true },
       });
 
-      if (user?.telegramId) {
-        const userName = user.firstName || user.username || 'User';
-        const amountStr = depositRequest.claimedAmount.toString();
+      const userName = [user?.firstName, user?.lastName].filter(Boolean).join(' ') || user?.username || 'Unknown';
+      const amountStr = depositRequest.claimedAmount.toString();
 
-        if (newStatus === 'pending_match') {
-          await this.telegram.notifyUserDepositPending(
-            Number(user.telegramId),
-            amountStr,
-          );
-        }
+      if (user?.telegramId && newStatus === 'pending_match') {
+        await this.telegram.notifyUserDepositPending(
+          Number(user.telegramId),
+          amountStr,
+        );
       }
 
-      // Notify admin channel for CBE screenshot deposits
-      if (newStatus === 'manual_review') {
-        const userName = user?.firstName || user?.username || 'Unknown';
-        await this.telegram.postDepositRequest({
-          depositId: depositRequestId,
-          userId,
-          userName,
-          amount: depositRequest.claimedAmount.toString(),
-          paymentMethod: depositRequest.paymentMethod,
-          score: 0,
-          smsText: 'Screenshot uploaded — awaiting admin review',
-          matchBreakdown: 'N/A',
-          status: 'pending_review',
-        });
-      }
+      // Notify admin group for both screenshot and SMS deposit requests
+      await this.telegram.postDepositRequest({
+        depositId: depositRequestId,
+        depositReference: depositRequest.depositReference,
+        userId,
+        userName,
+        username: user?.username,
+        telegramId: user?.telegramId?.toString() ?? null,
+        amount: amountStr,
+        paymentMethod: depositRequest.paymentMethod,
+        proofType,
+        proofFileUrl: proofFileUrl || depositRequest.proofFileUrl,
+        parsedTxnId: parsed?.txnId ?? null,
+        score: 0,
+        smsText: proofType === 'sms_text' && proofContent ? proofContent : '',
+        matchBreakdown: 'N/A',
+        status: newStatus === 'manual_review' ? 'pending_review' : 'pending_match',
+      });
     } catch (err) {
       // Don't fail the deposit if notification fails
       this.logger.warn(`Failed to send deposit notification: ${err.message}`);
@@ -368,7 +388,13 @@ export class DepositsWithdrawalsService {
   /**
    * Request a withdrawal. Creates a pending transaction requiring admin approval.
    */
-  async requestWithdrawal(userId: string, amount: number) {
+  async requestWithdrawal(
+    userId: string,
+    amount: number,
+    paymentMethod?: string,
+    accountName?: string,
+    accountNumber?: string,
+  ) {
     const limits = await this.configService.getConfigLimits();
     const decimalAmount = new Decimal(amount);
 
@@ -404,24 +430,56 @@ export class DepositsWithdrawalsService {
       );
     }
 
-    // Check sufficient balance
-    const balance = await this.walletService.getBalance(userId);
-    if (new Decimal(balance).lt(decimalAmount)) {
-      throw new BadRequestException('Insufficient balance');
+    // Check sufficient balance (including other pending withdrawals)
+    const [balance, pendingWithdrawals] = await Promise.all([
+      this.walletService.getBalance(userId),
+      this.prisma.walletTransaction.aggregate({
+        where: { userId, type: 'withdraw', status: 'pending' },
+        _sum: { amount: true },
+      }),
+    ]);
+    const reservedPending = new Decimal(pendingWithdrawals._sum.amount || 0).abs();
+    if (new Decimal(balance).minus(reservedPending).lt(decimalAmount)) {
+      throw new BadRequestException('Insufficient balance (including pending withdrawals)');
     }
 
     const referenceId = `wth_${randomUUID()}`;
 
-    // Lock funds by debiting immediately (will be confirmed by admin)
-    // Actually, let's create a pending transaction that doesn't affect balance yet
-    // and lock funds when admin approves
     const transaction = await this.walletService.createPendingTransaction(
       userId,
       'withdraw',
       decimalAmount.negated(),
       'withdraw',
       referenceId,
+      paymentMethod,
+      accountNumber,
+      paymentMethod ? 'bank_transfer' : undefined,
+      accountName,
     );
+
+    try {
+      const user = await this.prisma.user.findUnique({
+        where: { id: userId },
+        select: { telegramId: true, firstName: true, lastName: true, username: true, balance: true },
+      });
+      const userName = [user?.firstName, user?.lastName].filter(Boolean).join(' ') || user?.username || 'Unknown';
+
+      await this.telegram.postWithdrawalRequest({
+        transactionId: transaction.id,
+        referenceId,
+        userId,
+        userName,
+        username: user?.username,
+        telegramId: user?.telegramId?.toString() ?? null,
+        currentBalance: (user?.balance ?? balance).toString(),
+        amount: amount.toString(),
+        paymentMethod: paymentMethod || null,
+        accountName: accountName || null,
+        accountNumber: accountNumber || null,
+      });
+    } catch (err) {
+      this.logger.warn(`Failed to send withdrawal notification: ${err.message}`);
+    }
 
     return {
       transactionId: transaction.id,
@@ -482,6 +540,22 @@ export class DepositsWithdrawalsService {
       data: { status: 'confirmed' },
     });
 
+    try {
+      const user = await this.prisma.user.findUnique({
+        where: { id: pending.userId },
+        select: { telegramId: true },
+      });
+      if (user?.telegramId) {
+        await this.telegram.notifyUserWithdrawalSucceeded(
+          Number(user.telegramId),
+          pending.amount.abs().toString(),
+          pending.paymentMethod,
+        );
+      }
+    } catch (err) {
+      this.logger.warn(`Failed to notify user of withdrawal approval: ${err.message}`);
+    }
+
     return {
       transaction: result.transaction,
       newBalance: result.newBalance.toString(),
@@ -492,7 +566,57 @@ export class DepositsWithdrawalsService {
    * Admin: reject a pending withdrawal.
    */
   async rejectWithdrawal(referenceId: string, reason?: string) {
-    return this.walletService.rejectTransaction(referenceId, reason);
+    const rejected = await this.walletService.rejectTransaction(referenceId, reason);
+
+    try {
+      const user = await this.prisma.user.findUnique({
+        where: { id: rejected.userId },
+        select: { telegramId: true },
+      });
+      if (user?.telegramId) {
+        await this.telegram.notifyUserWithdrawalRejected(
+          Number(user.telegramId),
+          rejected.amount.abs().toString(),
+          reason,
+        );
+      }
+    } catch (err) {
+      this.logger.warn(`Failed to notify user of withdrawal rejection: ${err.message}`);
+    }
+
+    return rejected;
+  }
+
+  /**
+   * Channel bot: approve a pending withdrawal by transaction ID or referenceId.
+   */
+  async approveWithdrawalById(idOrRef: string) {
+    const tx = await this.prisma.walletTransaction.findFirst({
+      where: {
+        type: 'withdraw',
+        OR: [{ id: idOrRef }, { referenceId: idOrRef }],
+      },
+    });
+    if (!tx) {
+      throw new NotFoundException('Withdrawal request not found');
+    }
+    return this.approveWithdrawal(tx.referenceId);
+  }
+
+  /**
+   * Channel bot: reject a pending withdrawal by transaction ID or referenceId.
+   */
+  async rejectWithdrawalById(idOrRef: string, reason?: string) {
+    const tx = await this.prisma.walletTransaction.findFirst({
+      where: {
+        type: 'withdraw',
+        OR: [{ id: idOrRef }, { referenceId: idOrRef }],
+      },
+    });
+    if (!tx) {
+      throw new NotFoundException('Withdrawal request not found');
+    }
+    return this.rejectWithdrawal(tx.referenceId, reason);
   }
 
   /**
@@ -551,13 +675,22 @@ export class DepositsWithdrawalsService {
   async approveDepositRequest(depositRequestId: string) {
     const depositRequest = await this.prisma.depositRequest.findUnique({
       where: { id: depositRequestId },
+      include: { user: { select: { telegramId: true } } },
     });
 
     if (!depositRequest) {
       throw new BadRequestException('Deposit request not found');
     }
 
-    if (depositRequest.status !== 'manual_review') {
+    if (depositRequest.status === 'confirmed') {
+      throw new BadRequestException('Deposit request is already confirmed');
+    }
+
+    if (
+      !['manual_review', 'pending_match', 'unmatched', 'flagged_duplicate'].includes(
+        depositRequest.status,
+      )
+    ) {
       throw new BadRequestException('Deposit request is not pending review');
     }
 
@@ -583,16 +716,28 @@ export class DepositsWithdrawalsService {
           status: 'pending',
           reason: 'sms_manual_approval',
           referenceId: walletRef,
-          paymentMethod: 'sms_matched',
+          paymentMethod: depositRequest.paymentMethod,
         },
       });
     });
 
     await this.walletService.confirmTransaction(walletRef);
 
+    try {
+      if (depositRequest.user?.telegramId) {
+        await this.telegram.notifyUserDepositCredited(
+          Number(depositRequest.user.telegramId),
+          depositRequest.claimedAmount.toString(),
+        );
+      }
+    } catch (err) {
+      this.logger.warn(`Failed to notify user of deposit approval: ${err.message}`);
+    }
+
     return {
       depositRequestId,
       status: 'confirmed',
+      amount: depositRequest.claimedAmount.toString(),
       message: 'Deposit request approved and credited to user.',
     };
   }
@@ -603,19 +748,38 @@ export class DepositsWithdrawalsService {
   async rejectDepositRequest(depositRequestId: string, reason?: string) {
     const depositRequest = await this.prisma.depositRequest.findUnique({
       where: { id: depositRequestId },
+      include: { user: { select: { telegramId: true } } },
     });
 
     if (!depositRequest) {
       throw new BadRequestException('Deposit request not found');
     }
 
-    return this.prisma.depositRequest.update({
+    if (depositRequest.status === 'confirmed') {
+      throw new BadRequestException('Deposit request is already confirmed');
+    }
+
+    const updated = await this.prisma.depositRequest.update({
       where: { id: depositRequestId },
       data: {
         status: 'unmatched',
         manualReviewNote: reason || 'Rejected by admin',
       },
     });
+
+    try {
+      if (depositRequest.user?.telegramId) {
+        await this.telegram.notifyUserDepositRejected(
+          Number(depositRequest.user.telegramId),
+          depositRequest.claimedAmount.toString(),
+          reason,
+        );
+      }
+    } catch (err) {
+      this.logger.warn(`Failed to notify user of deposit rejection: ${err.message}`);
+    }
+
+    return updated;
   }
 
   /**

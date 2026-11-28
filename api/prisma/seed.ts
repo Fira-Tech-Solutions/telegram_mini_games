@@ -50,7 +50,7 @@ async function main() {
 
   console.log('Platform config seeded');
 
-  // Create sample games (empty registry — games plug in later)
+  // Create games registry
   const games = [
     {
       slug: 'coin-flip',
@@ -58,25 +58,65 @@ async function main() {
       description: 'Classic heads or tails — 1.95x payout, 5% house edge',
       status: 'active' as const,
       type: 'turn_based' as const,
+      iconUrl: null,
       sortOrder: 1,
     },
     {
-      slug: 'coming-soon',
-      displayName: 'Coming Soon',
-      description: 'More games arriving soon!',
+      slug: 'aviator',
+      displayName: 'Aviator',
+      description: 'Cash out before the plane flies away',
+      status: 'active' as const,
+      type: 'real_time' as const,
+      iconUrl: '/game-icons/aviator-icon.webp',
+      sortOrder: 2,
+    },
+    {
+      slug: 'chicken-road',
+      displayName: 'Chicken Road',
+      description: 'Cross the road step by step for bigger rewards',
       status: 'active' as const,
       type: 'turn_based' as const,
-      sortOrder: 999,
+      iconUrl: '/game-icons/chicken-road.webp',
+      sortOrder: 3,
+    },
+    {
+      slug: 'bingo',
+      displayName: 'Bingo',
+      description: 'Match numbers and complete winning patterns',
+      status: 'active' as const,
+      type: 'turn_based' as const,
+      iconUrl: '/game-icons/bingo-icon.webp',
+      sortOrder: 4,
+    },
+    {
+      slug: 'spin',
+      displayName: 'Spin & Win',
+      description: 'Spin the lucky wheel for instant prizes',
+      status: 'active' as const,
+      type: 'turn_based' as const,
+      iconUrl: '/game-icons/spin-icon.webp',
+      sortOrder: 5,
     },
   ];
 
   for (const game of games) {
     await prisma.game.upsert({
       where: { slug: game.slug },
-      update: {},
+      update: {
+        displayName: game.displayName,
+        description: game.description,
+        type: game.type,
+        iconUrl: game.iconUrl,
+        sortOrder: game.sortOrder,
+      },
       create: game,
     });
   }
+
+  // Remove old generic placeholder game if unused
+  await prisma.game.deleteMany({
+    where: { slug: 'coming-soon', bets: { none: {} } },
+  });
 
   console.log('Games seeded');
 

@@ -1,6 +1,6 @@
 import * as dotenv from 'dotenv';
 import * as path from 'path';
-import { Bot, InlineKeyboard } from 'grammy';
+import { Bot, Context, InlineKeyboard } from 'grammy';
 
 dotenv.config({ path: path.join(__dirname, '..', '..', '.env') });
 
@@ -17,6 +17,8 @@ if (!miniAppUrl) {
 }
 
 const apiBase = process.env.API_BASE_URL || 'http://localhost:3000';
+const internalSecret = process.env.CHANNEL_BOT_SECRET || 'channel-bot-internal-secret';
+const adminGroupId = process.env.TELEGRAM_ADMIN_CHANNEL_ID || '';
 
 const bot = new Bot(token);
 
@@ -28,75 +30,111 @@ bot.command('start', (ctx) => {
   });
 });
 
-// ─── Channel callback handlers ───
+// ─── /chatid helper for setting up TELEGRAM_ADMIN_CHANNEL_ID ───
+bot.command('chatid', (ctx) => {
+  return ctx.reply(`Chat ID: \`${ctx.chat.id}\``, { parse_mode: 'Markdown' });
+});
 
-// Approve deposit
-bot.callbackQuery(/^approve:(.+)$/, async (ctx) => {
-  const depositId = ctx.match[1];
+bot.on('my_chat_member', (ctx) => {
+  console.log(`Bot membership updated in chat "${ctx.chat.title || ctx.chat.id}" (${ctx.chat.type}): id=${ctx.chat.id}`);
+});
+
+function getActorLabel(ctx: Context): string {
+  const from = ctx.from;
+  if (!from) return 'admin';
+  return from.username ? `@${from.username}` : from.first_name;
+}
+
+async function appendResolutionStatus(ctx: Context, statusLine: string) {
+  const msg = ctx.callbackQuery?.message;
+  if (!msg) return;
+
+  if ('caption' in msg && msg.caption !== undefined) {
+    const updatedCaption = `${msg.caption}\n\n${statusLine}`.slice(0, 1024);
+    await ctx.editMessageCaption({
+      caption: updatedCaption,
+      reply_markup: { inline_keyboard: [] },
+    }).catch(() => {});
+  } else if ('text' in msg && msg.text !== undefined) {
+    await ctx.editMessageText(`${msg.text}\n\n${statusLine}`, {
+      reply_markup: { inline_keyboard: [] },
+    }).catch(() => {});
+  }
+}
+
+async function handleAdminAction(
+  ctx: Context,
+  endpoint: string,
+  answerText: string,
+  statusLinePrefix: string,
+) {
+  if (adminGroupId && String(ctx.chat?.id || '') !== adminGroupId) {
+    await ctx.answerCallbackQuery({ text: 'Unauthorized chat', show_alert: true });
+    return;
+  }
 
   try {
-    const res = await fetch(`${apiBase}/api/admin/deposit-requests/${depositId}/channel-approve`, {
+    const res = await fetch(`${apiBase}${endpoint}`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'x-internal-secret': process.env.CHANNEL_BOT_SECRET || 'channel-bot-internal-secret',
+        'x-internal-secret': internalSecret,
       },
     });
 
-    const data = await res.json() as any;
+    const data = (await res.json().catch(() => ({}))) as { message?: string };
 
     if (res.ok) {
-      await ctx.answerCallbackQuery('✅ Deposit approved and credited!');
-      // Edit the message to show approved status
-      if (ctx.callbackQuery.message) {
-        const newText = ctx.callbackQuery.message.text + '\n\n✅ APPROVED by admin';
-        await ctx.editMessageText(newText).catch(() => {});
-      }
+      await ctx.answerCallbackQuery(answerText);
+      await appendResolutionStatus(ctx, `${statusLinePrefix} by ${getActorLabel(ctx)}`);
     } else {
-      await ctx.answerCallbackQuery({ text: `❌ Error: ${data.message || 'Failed'}`, show_alert: true });
+      await ctx.answerCallbackQuery({
+        text: `❌ Error: ${data.message || 'Action failed'}`,
+        show_alert: true,
+      });
     }
-  } catch (error) {
-    await ctx.answerCallbackQuery({ text: '❌ Network error', show_alert: true });
+  } catch {
+    await ctx.answerCallbackQuery({ text: '❌ Network error reaching API', show_alert: true });
   }
-});
+}
 
-// Reject deposit
-bot.callbackQuery(/^reject:(.+)$/, async (ctx) => {
-  const depositId = ctx.match[1];
+// ─── Deposit callbacks ───
+bot.callbackQuery(/^(?:dep_approve|approve):(.+)$/, (ctx) =>
+  handleAdminAction(
+    ctx,
+    `/api/admin/deposit-requests/${ctx.match[1]}/channel-approve`,
+    '✅ Deposit confirmed and credited!',
+    '✅ DEPOSIT CONFIRMED',
+  ),
+);
 
-  try {
-    const res = await fetch(`${apiBase}/api/admin/deposit-requests/${depositId}/channel-reject`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-internal-secret': process.env.CHANNEL_BOT_SECRET || 'channel-bot-internal-secret',
-      },
-    });
+bot.callbackQuery(/^(?:dep_reject|reject):(.+)$/, (ctx) =>
+  handleAdminAction(
+    ctx,
+    `/api/admin/deposit-requests/${ctx.match[1]}/channel-reject`,
+    '❌ Deposit rejected',
+    '❌ DEPOSIT REJECTED',
+  ),
+);
 
-    if (res.ok) {
-      await ctx.answerCallbackQuery('❌ Deposit rejected');
-      if (ctx.callbackQuery.message) {
-        const newText = ctx.callbackQuery.message.text + '\n\n❌ REJECTED by admin';
-        await ctx.editMessageText(newText).catch(() => {});
-      }
-    } else {
-      const data = await res.json() as any;
-      await ctx.answerCallbackQuery({ text: `❌ Error: ${data.message || 'Failed'}`, show_alert: true });
-    }
-  } catch (error) {
-    await ctx.answerCallbackQuery({ text: '❌ Network error', show_alert: true });
-  }
-});
+// ─── Withdrawal callbacks ───
+bot.callbackQuery(/^wth_approve:(.+)$/, (ctx) =>
+  handleAdminAction(
+    ctx,
+    `/api/admin/withdrawals/${ctx.match[1]}/channel-approve`,
+    '✅ Withdrawal marked as succeeded!',
+    '✅ WITHDRAW SUCCEEDED',
+  ),
+);
 
-// View deposit in dashboard
-bot.callbackQuery(/^view:(.+)$/, async (ctx) => {
-  const depositId = ctx.match[1];
-  const keyboard = new InlineKeyboard().webApp('Open Dashboard', `${miniAppUrl}/admin/enhanced?deposit=${depositId}`);
-  await ctx.reply('Open the admin dashboard to view details:', {
-    reply_markup: keyboard,
-  });
-  await ctx.answerCallbackQuery();
-});
+bot.callbackQuery(/^wth_reject:(.+)$/, (ctx) =>
+  handleAdminAction(
+    ctx,
+    `/api/admin/withdrawals/${ctx.match[1]}/channel-reject`,
+    '❌ Withdrawal rejected',
+    '❌ WITHDRAW REJECTED',
+  ),
+);
 
 // Answer any other callback queries
 bot.on('callback_query:data', (ctx) => {

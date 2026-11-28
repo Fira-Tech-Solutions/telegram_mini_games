@@ -74,6 +74,7 @@ export default function WalletScreen({ user, onRefresh }: Props) {
 
   // Proof state
   const [smsText, setSmsText] = useState('');
+  const [cbeAmount, setCbeAmount] = useState('');
   const [screenshotFile, setScreenshotFile] = useState<File | null>(null);
   const [screenshotPreview, setScreenshotPreview] = useState<string | null>(null);
   const [parsedSms, setParsedSms] = useState<ParsedSms | null>(null);
@@ -116,13 +117,57 @@ export default function WalletScreen({ user, onRefresh }: Props) {
       .catch(() => {});
   }, []);
 
-  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const compressScreenshot = (file: File): Promise<File> =>
+    new Promise((resolve) => {
+      if (file.size <= 250 * 1024) {
+        resolve(file);
+        return;
+      }
+      const img = new Image();
+      const objectUrl = URL.createObjectURL(file);
+      img.onload = () => {
+        URL.revokeObjectURL(objectUrl);
+        const maxDim = 1280;
+        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+        const width = Math.max(1, Math.round(img.width * scale));
+        const height = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(file);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        canvas.toBlob(
+          (blob) => {
+            if (!blob || blob.size >= file.size) {
+              resolve(file);
+              return;
+            }
+            const baseName = file.name.replace(/\.[^.]+$/, '') || 'screenshot';
+            resolve(new File([blob], `${baseName}.jpg`, { type: 'image/jpeg' }));
+          },
+          'image/jpeg',
+          0.82,
+        );
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(objectUrl);
+        resolve(file);
+      };
+      img.src = objectUrl;
+    });
+
+  const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
-      setScreenshotFile(file);
+      const optimized = await compressScreenshot(file);
+      setScreenshotFile(optimized);
       const reader = new FileReader();
       reader.onload = (ev) => setScreenshotPreview(ev.target?.result as string);
-      reader.readAsDataURL(file);
+      reader.readAsDataURL(optimized);
     }
   };
 
@@ -138,6 +183,7 @@ export default function WalletScreen({ user, onRefresh }: Props) {
     setDepositMethod(null);
     setDepositRequestId(null);
     setSmsText('');
+    setCbeAmount('');
     setScreenshotFile(null);
     setScreenshotPreview(null);
     setParsedSms(null);
@@ -192,11 +238,13 @@ export default function WalletScreen({ user, onRefresh }: Props) {
       let amount = 0;
       if (parsedSms?.amount) {
         amount = parsedSms.amount;
-      } else if (depositMethod === 'cbe' && limits) {
-        // CBE screenshot: user must enter amount manually since no SMS parse
-        // For now use min_deposit as placeholder — user should enter amount
-        // TODO: add amount input for CBE screenshot flow
-        amount = limits.min_deposit;
+      } else if (depositMethod === 'cbe') {
+        const parsedCbe = parseFloat(cbeAmount);
+        if (!isNaN(parsedCbe) && parsedCbe > 0) {
+          amount = parsedCbe;
+        } else if (limits) {
+          amount = limits.min_deposit;
+        }
       }
 
       if (!amount || amount <= 0) {
@@ -300,7 +348,12 @@ export default function WalletScreen({ user, onRefresh }: Props) {
     setMessage(null);
 
     try {
-      const result = await requestWithdrawal(amount);
+      const result = await requestWithdrawal(
+        amount,
+        withdrawMethod,
+        withdrawAccountName.trim(),
+        withdrawAccountNumber.trim(),
+      );
       setMessage({ type: 'success', text: result.message });
       resetWithdraw();
       onRefresh();
@@ -459,14 +512,29 @@ export default function WalletScreen({ user, onRefresh }: Props) {
                   )}
                 </div>
               ) : (
-                // CBE: screenshot upload
-                <div className="mb-4">
-                  <label className="block text-sm mb-2 opacity-60">Upload screenshot</label>
-                  <input type="file" ref={fileInputRef} onChange={handleFileSelect} accept="image/*" className="hidden" />
-                  <button onClick={() => fileInputRef.current?.click()} className="w-full p-3 rounded-lg border border-dashed text-sm" style={{ borderColor: 'var(--accent)' }}>
-                    {screenshotFile ? screenshotFile.name : 'Tap to select screenshot'}
-                  </button>
-                  {screenshotPreview && <img src={screenshotPreview} alt="Preview" className="mt-2 rounded-lg max-h-40 object-contain" />}
+                // CBE: amount + screenshot upload
+                <div className="mb-4 space-y-3">
+                  <div>
+                    <label className="block text-sm mb-1 opacity-60">Deposited Amount (ETB)</label>
+                    <input
+                      type="number"
+                      min={limits?.min_deposit || 10}
+                      max={limits?.max_deposit || 10000}
+                      value={cbeAmount}
+                      onChange={(e) => setCbeAmount(e.target.value)}
+                      placeholder={`Enter amount (${limits?.min_deposit || 10} - ${limits?.max_deposit || 10000})`}
+                      className="w-full p-3 rounded-lg border text-sm"
+                      style={{ backgroundColor: 'var(--card-bg)' }}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm mb-2 opacity-60">Upload screenshot</label>
+                    <input type="file" ref={fileInputRef} onChange={handleFileSelect} accept="image/*" className="hidden" />
+                    <button onClick={() => fileInputRef.current?.click()} className="w-full p-3 rounded-lg border border-dashed text-sm" style={{ borderColor: 'var(--accent)' }}>
+                      {screenshotFile ? screenshotFile.name : 'Tap to select screenshot'}
+                    </button>
+                    {screenshotPreview && <img src={screenshotPreview} alt="Preview" className="mt-2 rounded-lg max-h-40 object-contain" />}
+                  </div>
                 </div>
               )}
 

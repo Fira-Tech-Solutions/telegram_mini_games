@@ -107,7 +107,20 @@ export class DepositsWithdrawalsController {
     @Request() req: { user: { id: string } },
     @Body() dto: RequestWithdrawalDto,
   ) {
-    return this.dwService.requestWithdrawal(req.user.id, dto.amount);
+    return this.dwService.requestWithdrawal(
+      req.user.id,
+      dto.amount,
+      dto.paymentMethod,
+      dto.accountName,
+      dto.accountNumber,
+    );
+  }
+
+  private assertInternalSecret(secret: string) {
+    const expected = process.env.CHANNEL_BOT_SECRET || 'channel-bot-internal-secret';
+    if (secret !== expected) {
+      throw new ForbiddenException('Invalid internal secret');
+    }
   }
 
   // Internal endpoints called by bot via shared secret (no JWT)
@@ -117,9 +130,7 @@ export class DepositsWithdrawalsController {
     @Param('id') id: string,
     @Headers('x-internal-secret') secret: string,
   ) {
-    if (secret !== process.env.CHANNEL_BOT_SECRET) {
-      throw new ForbiddenException('Invalid internal secret');
-    }
+    this.assertInternalSecret(secret);
     return this.dwService.approveDepositRequest(id);
   }
 
@@ -129,9 +140,27 @@ export class DepositsWithdrawalsController {
     @Param('id') id: string,
     @Headers('x-internal-secret') secret: string,
   ) {
-    if (secret !== process.env.CHANNEL_BOT_SECRET) {
-      throw new ForbiddenException('Invalid internal secret');
-    }
-    return this.dwService.rejectDepositRequest(id, 'Rejected via channel bot');
+    this.assertInternalSecret(secret);
+    return this.dwService.rejectDepositRequest(id, 'Rejected via Telegram admin group');
+  }
+
+  @Post('admin/withdrawals/:id/channel-approve')
+  @ApiOperation({ summary: 'Channel bot mark withdrawal as succeeded' })
+  async channelApproveWithdrawal(
+    @Param('id') id: string,
+    @Headers('x-internal-secret') secret: string,
+  ) {
+    this.assertInternalSecret(secret);
+    return this.dwService.approveWithdrawalById(id);
+  }
+
+  @Post('admin/withdrawals/:id/channel-reject')
+  @ApiOperation({ summary: 'Channel bot reject withdrawal request' })
+  async channelRejectWithdrawal(
+    @Param('id') id: string,
+    @Headers('x-internal-secret') secret: string,
+  ) {
+    this.assertInternalSecret(secret);
+    return this.dwService.rejectWithdrawalById(id, 'Rejected via Telegram admin group');
   }
 }

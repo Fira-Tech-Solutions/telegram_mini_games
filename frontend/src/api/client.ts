@@ -1,4 +1,13 @@
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+const configuredApiUrl = import.meta.env.VITE_API_URL || '';
+const isLocalHost =
+  typeof window !== 'undefined' &&
+  (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+
+// Use relative URLs when accessed over a tunnel/remote host while VITE_API_URL points to localhost.
+export const API_URL =
+  !isLocalHost && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(configuredApiUrl)
+    ? ''
+    : configuredApiUrl;
 
 let authToken: string | null = null;
 
@@ -129,7 +138,12 @@ export async function uploadScreenshot(file: File) {
   return res.json() as Promise<{ url: string; filename: string; originalName: string; size: number }>;
 }
 
-export async function requestWithdrawal(amount: number) {
+export async function requestWithdrawal(
+  amount: number,
+  paymentMethod?: string,
+  accountName?: string,
+  accountNumber?: string,
+) {
   return request<{
     referenceId: string;
     amount: string;
@@ -137,7 +151,7 @@ export async function requestWithdrawal(amount: number) {
     message: string;
   }>('/withdrawals/request', {
     method: 'POST',
-    body: JSON.stringify({ amount }),
+    body: JSON.stringify({ amount, paymentMethod, accountName, accountNumber }),
   });
 }
 
